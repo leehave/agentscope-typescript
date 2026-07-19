@@ -1,0 +1,66 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model ModelConfig {
+  id          String   @id
+  name        String
+  provider    String
+  model       String
+  baseUrl     String?
+  apiKeyEnv   String?
+  temperature Float
+  maxTokens   Int
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  sessions AgentSession[]
+}
+
+model AgentSession {
+  id            String   @id
+  userId        String
+  title         String
+  modelId       String
+  systemPrompt  String
+  workspacePath String?
+  metadataJson  String   @default("{}")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  model    ModelConfig    @relation(fields: [modelId], references: [id])
+  messages AgentMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model AgentMessage {
+  id           String   @id
+  sessionId    String
+  role         String
+  content      String
+  toolName     String?
+  toolCallId   String?
+  metadataJson String   @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  session AgentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+}
+
+model PluginSetting {
+  pluginId   String   @id
+  enabled    Boolean
+  configJson String   @default("{}")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
