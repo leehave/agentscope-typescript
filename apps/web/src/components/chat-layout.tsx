@@ -11,8 +11,7 @@ import { ChatInput } from "./chat-input";
 import { AgentConfigPanel } from "./agent-config-panel";
 
 interface StreamingState {
-  replyId: string;
-  textBlockId: string;
+  messageId: string;
   streamingText: string;
   toolCalls: Map<string, { name: string; input: string; resultStarted: boolean; resultText: string }>;
 }
@@ -117,7 +116,7 @@ export function ChatLayout() {
     try {
       for await (const event of streamChat({
         content,
-        sessionId: activeSession?.id,
+        sessionId: activeSession?.id ?? undefined,
         abortSignal: abortController.signal,
       })) {
         // 处理会话事件（新建或更新）
@@ -133,80 +132,53 @@ export function ChatLayout() {
           });
         }
 
-        // 处理流式文本生成事件
-        if (event.type === "text_block.start") {
+        // 处理消息创建事件
+        if (event.type === "message.created" && event.message.role === "assistant") {
           setStreamingState((prev) => ({
-            replyId: event.replyId,
-            textBlockId: event.blockId,
+            messageId: event.message.id,
             streamingText: "",
             toolCalls: prev?.toolCalls ?? new Map(),
           }));
         }
 
-        if (event.type === "text_block.delta") {
+        // 处理流式文本增量事件
+        if (event.type === "message.delta") {
           setStreamingState((prev) => prev ? {
             ...prev,
             streamingText: prev.streamingText + event.delta,
           } : prev);
         }
 
-        if (event.type === "text_block.end") {
-          // 文本块生成完成
-        }
-
         // 处理工具调用事件
-        if (event.type === "tool_call.start") {
+        if (event.type === "tool.call") {
           setStreamingState((prev) => {
             const toolCalls = prev?.toolCalls ?? new Map();
-            toolCalls.set(event.toolCallId, {
-              name: event.toolCallName,
-              input: "",
+            toolCalls.set(event.callId, {
+              name: event.name,
+              input: JSON.stringify(event.arguments),
               resultStarted: false,
               resultText: "",
             });
             return prev ? { ...prev, toolCalls: new Map(toolCalls) } : {
-              replyId: "",
-              textBlockId: "",
+              messageId: "",
               streamingText: "",
               toolCalls: new Map(toolCalls),
             };
           });
         }
 
-        if (event.type === "tool_call.delta") {
+        // 处理工具结果事件
+        if (event.type === "tool.result") {
           setStreamingState((prev) => {
             if (!prev) return prev;
             const toolCalls = new Map(prev.toolCalls);
-            const existing = toolCalls.get(event.toolCallId);
-            if (existing) {
-              existing.input += event.delta;
-              toolCalls.set(event.toolCallId, existing);
-            }
-            return { ...prev, toolCalls };
-          });
-        }
-
-        if (event.type === "tool_result.start") {
-          setStreamingState((prev) => {
-            if (!prev) return prev;
-            const toolCalls = new Map(prev.toolCalls);
-            const existing = toolCalls.get(event.toolCallId);
+            const existing = toolCalls.get(event.callId);
             if (existing) {
               existing.resultStarted = true;
-              toolCalls.set(event.toolCallId, existing);
-            }
-            return { ...prev, toolCalls };
-          });
-        }
-
-        if (event.type === "tool_result.delta") {
-          setStreamingState((prev) => {
-            if (!prev) return prev;
-            const toolCalls = new Map(prev.toolCalls);
-            const existing = toolCalls.get(event.toolCallId);
-            if (existing) {
-              existing.resultText += event.delta;
-              toolCalls.set(event.toolCallId, existing);
+              existing.resultText = typeof event.result === "string"
+                ? event.result
+                : JSON.stringify(event.result, null, 2);
+              toolCalls.set(event.callId, existing);
             }
             return { ...prev, toolCalls };
           });

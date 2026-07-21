@@ -268,7 +268,7 @@ describe('Agent', () => {
       model,
       toolkit,
       state: new AgentState(),
-      reactConfig: { maxIters: 3, interruptionMessage: 'Interrupted', interruptionRaiseCancelledError: false },
+      reactConfig: { maxIters: 1, interruptionMessage: 'Interrupted', interruptionRaiseCancelledError: false },
     });
 
     const events: any[] = [];

@@ -25,3 +25,6 @@ export type { DashScopeCredential, DashScopeModelParameters } from './dashscope.
 
 export { FinishedReason } from '../types/model.js';
 export type { ChatUsage } from '../types/model.js';
+
+// pi-ai model resolution
+export { resolveModel, isProviderSupported, listProviderModels } from '../pi-adapter/model-resolver.js';

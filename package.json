@@ -23,6 +23,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.112.1",
     "@e2b/sdk": "^2.5.0",
+    "@earendil-works/pi-agent-core": "^0.80.10",
     "@google/genai": "^2.12.0",
     "@qdrant/js-client-rest": "^1.18.0",
     "dockerode": "^5.0.1",

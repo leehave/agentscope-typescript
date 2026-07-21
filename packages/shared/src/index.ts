@@ -65,13 +65,21 @@ export type ChatRole = "system" | "user" | "assistant" | "tool";
 export interface AgentModelConfig {
   id: string;
   name: string;
-  provider: "openai-compatible" | "local";
+  provider: "openai-compatible" | "anthropic" | "local";
   model: string;
   baseUrl?: string;
   apiKeyEnv?: string;
   temperature: number;
   maxTokens: number;
   enabled: boolean;
+  topP?: number;
+  topK?: number;
+  thinkingEnabled?: boolean;
+  thinkingBudget?: number;
+  reasoningEffort?: string;
+  parallelToolCalls?: boolean;
+  voice?: string;
+  isDefault?: boolean;
 }
 
 export interface AgentSession {
@@ -156,4 +164,19 @@ export interface AgentRunResponse {
   session: AgentSession;
   events: AgentStreamEvent[];
   assistantMessage?: AgentMessage;
+}
+
+export interface SerializableToolCallBlock {
+  type: "tool_call";
+  id: string;
+  name: string;
+  input: string;
+}
+
+export interface SerializableToolResultBlock {
+  type: "tool_result";
+  id: string;
+  name: string;
+  output: string | Array<{ text: string }>;
+  state: "success" | "error" | "denied" | "interrupted";
 }

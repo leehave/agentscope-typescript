@@ -7,7 +7,7 @@ import { listModels, upsertModel } from "@/lib/api";
 
 const EMPTY_FORM = {
   name: "",
-  provider: "openai-compatible" as "openai-compatible" | "local",
+  provider: "openai-compatible" as "openai-compatible" | "anthropic" | "local",
   model: "",
   baseUrl: "",
   apiKeyEnv: "",
@@ -203,10 +203,11 @@ export default function ModelsPage() {
               <Field label="Provider">
                 <select
                   value={form.provider}
-                  onChange={(e) => updateField("provider", e.target.value as "openai-compatible" | "local")}
+                  onChange={(e) => updateField("provider", e.target.value as "openai-compatible" | "anthropic" | "local")}
                   className="input"
                 >
                   <option value="openai-compatible">openai-compatible</option>
+                  <option value="anthropic">anthropic</option>
                   <option value="local">local</option>
                 </select>
               </Field>
