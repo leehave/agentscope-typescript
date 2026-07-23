@@ -62,10 +62,24 @@ export interface ActionRunResponse {
 
 export type ChatRole = "system" | "user" | "assistant" | "tool";
 
+export type PiProviderId =
+  | "openai"
+  | "anthropic"
+  | "deepseek"
+  | "google"
+  | "xai"
+  | "groq"
+  | "moonshotai"
+  | "moonshotai-cn"
+  | "mistral"
+  | "openrouter"
+  | "local"
+  | (string & {});
+
 export interface AgentModelConfig {
   id: string;
   name: string;
-  provider: "openai-compatible" | "anthropic" | "local";
+  provider: PiProviderId;
   model: string;
   baseUrl?: string;
   apiKeyEnv?: string;

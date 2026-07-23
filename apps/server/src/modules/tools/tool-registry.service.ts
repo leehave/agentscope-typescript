@@ -1,12 +1,22 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import type { AgentToolManifest } from "@island-agent/shared";
 import { PluginRegistryService } from "../plugins/plugin-registry.service.js";
-import type { AgentTool, ToolExecutionContext } from "./tool.contract.js";
+
+export interface ServerToolContext {
+  userId: string;
+  sessionId: string;
+  abortSignal?: AbortSignal;
+}
+
+export interface ServerTool {
+  manifest: AgentToolManifest;
+  execute(args: Record<string, unknown>, context: ServerToolContext): Promise<unknown>;
+}
 
 @Injectable()
 export class ToolRegistryService {
   private readonly logger = new Logger(ToolRegistryService.name);
-  private readonly tools = new Map<string, AgentTool>();
+  private readonly tools = new Map<string, ServerTool>();
 
   constructor(
     @Inject(PluginRegistryService)
@@ -58,7 +68,7 @@ export class ToolRegistryService {
     });
   }
 
-  register(tool: AgentTool): void {
+  register(tool: ServerTool): void {
     if (this.tools.has(tool.manifest.name)) {
       this.logger.warn(`Tool ${tool.manifest.name} already registered; replacing it.`);
     }
@@ -69,7 +79,11 @@ export class ToolRegistryService {
     return Array.from(this.tools.values()).map((tool) => tool.manifest);
   }
 
-  async execute(name: string, args: Record<string, unknown>, context: ToolExecutionContext): Promise<unknown> {
+  listServerTools(): ServerTool[] {
+    return Array.from(this.tools.values());
+  }
+
+  async execute(name: string, args: Record<string, unknown>, context: ServerToolContext): Promise<unknown> {
     const tool = this.tools.get(name);
     if (!tool) {
       throw new Error(`Unknown tool: ${name}`);

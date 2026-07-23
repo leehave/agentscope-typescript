@@ -3,14 +3,14 @@ import type { AgentMessage, AgentRunResponse, AgentSession, AgentStreamEvent } f
 import { MessageRepository } from "../messages/message.repository.js";
 import { ModelRepository } from "../models/model.repository.js";
 import { SessionsService } from "../sessions/sessions.service.js";
-import { AgentEngineService } from "./agent-engine.service.js";
+import { PiAgentEngineService } from "./pi-agent-engine.service.js";
 import { StreamChatDto } from "./dto/stream-chat.dto.js";
 import { SessionStreamManagerService } from "./session-stream-manager.service.js";
 
 @Injectable()
 export class AgentService {
   constructor(
-    @Inject(AgentEngineService) private readonly engine: AgentEngineService,
+    @Inject(PiAgentEngineService) private readonly engine: PiAgentEngineService,
     @Inject(MessageRepository) private readonly messages: MessageRepository,
     @Inject(ModelRepository) private readonly models: ModelRepository,
     @Inject(SessionsService) private readonly sessions: SessionsService,

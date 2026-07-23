@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Cpu, Plus, Star } from "lucide-react";
-import type { AgentModelConfig } from "@island-agent/shared";
+import type { AgentModelConfig, PiProviderId } from "@island-agent/shared";
 import { listModels, upsertModel } from "@/lib/api";
 
 const EMPTY_FORM = {
   name: "",
-  provider: "openai-compatible" as "openai-compatible" | "anthropic" | "local",
+  provider: "openai" as PiProviderId,
   model: "",
   baseUrl: "",
   apiKeyEnv: "",
@@ -97,7 +97,7 @@ export default function ModelsPage() {
       if (form.voice) payload.voice = form.voice;
       payload.isDefault = form.isDefault;
 
-      await upsertModel(payload as unknown as AgentModelConfig & { name: string; provider: "openai-compatible" | "local"; model: string });
+      await upsertModel(payload as unknown as AgentModelConfig & { name: string; provider: string; model: string });
       setMessage({ type: "success", text: "Model saved." });
       loadModels();
     } catch {
@@ -203,11 +203,18 @@ export default function ModelsPage() {
               <Field label="Provider">
                 <select
                   value={form.provider}
-                  onChange={(e) => updateField("provider", e.target.value as "openai-compatible" | "anthropic" | "local")}
+                  onChange={(e) => updateField("provider", e.target.value as PiProviderId)}
                   className="input"
                 >
-                  <option value="openai-compatible">openai-compatible</option>
+                  <option value="openai">openai</option>
                   <option value="anthropic">anthropic</option>
+                  <option value="deepseek">deepseek</option>
+                  <option value="google">google</option>
+                  <option value="xai">xai</option>
+                  <option value="groq">groq</option>
+                  <option value="moonshotai">moonshotai</option>
+                  <option value="mistral">mistral</option>
+                  <option value="openrouter">openrouter</option>
                   <option value="local">local</option>
                 </select>
               </Field>

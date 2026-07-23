@@ -19,7 +19,7 @@ export class ModelRepository {
     const openaiCompatible: AgentModelConfig = {
       id: "model_openai_compatible",
       name: "OpenAI Compatible",
-      provider: "openai-compatible",
+      provider: "openai",
       model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
       baseUrl: process.env.OPENAI_BASE_URL || "https://api.openai.com/v1",
       apiKeyEnv: "OPENAI_API_KEY",

@@ -13,6 +13,8 @@
     "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@earendil-works/pi-ai": "^0.80.10",
+    "@earendil-works/pi-agent-core": "^0.80.10",
     "@island-agent/shared": "*",
     "@nestjs/common": "^11.1.28",
     "@nestjs/config": "^4.0.3",

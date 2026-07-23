@@ -8,8 +8,8 @@ export class UpsertModelDto {
   @IsString()
   name!: string;
 
-  @IsIn(["openai-compatible", "local"])
-  provider!: "openai-compatible" | "local";
+  @IsIn(["openai", "anthropic", "deepseek", "google", "xai", "groq", "moonshotai", "mistral", "openrouter", "local"])
+  provider!: string;
 
   @IsString()
   model!: string;
