@@ -9,17 +9,25 @@ datasource db {
 }
 
 model ModelConfig {
-  id          String   @id
-  name        String
-  provider    String
-  model       String
-  baseUrl     String?
-  apiKeyEnv   String?
-  temperature Float
-  maxTokens   Int
-  enabled     Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                String   @id
+  name              String
+  provider          String
+  model             String
+  baseUrl           String?
+  apiKeyEnv         String?
+  temperature       Float
+  maxTokens         Int
+  enabled           Boolean  @default(true)
+  topP              Float?
+  topK              Int?
+  thinkingEnabled   Boolean  @default(false)
+  thinkingBudget    Int?
+  reasoningEffort   String?
+  parallelToolCalls Boolean  @default(true)
+  voice             String?
+  isDefault         Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   sessions AgentSession[]
 }

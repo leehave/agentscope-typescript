@@ -41,7 +41,7 @@ export class PiAgentEngineService {
     userMessage: IslandAgentMessage;
     abortSignal?: AbortSignal;
   }): AsyncGenerator<AgentStreamEvent> {
-    const modelConfig = this.resolveModel(params.session.modelId);
+    const modelConfig = await this.resolveModel(params.session.modelId);
     const piModel = this.piProvider.resolveModel(modelConfig);
 
     if (!piModel) {
@@ -282,8 +282,8 @@ export class PiAgentEngineService {
     yield { type: "done", reason: "stop" };
   }
 
-  private resolveModel(modelId: string): AgentModelConfig {
-    const model = this.models.findById(modelId);
+  private async resolveModel(modelId: string): Promise<AgentModelConfig> {
+    const model = await this.models.findById(modelId);
     if (!model || !model.enabled) {
       return this.models.getDefault();
     }

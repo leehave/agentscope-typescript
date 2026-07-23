@@ -18,14 +18,18 @@ export class AgentService {
   ) {}
 
   async *streamChat(userId: string, dto: StreamChatDto): AsyncGenerator<AgentStreamEvent> {
-    const session = dto.sessionId
-      ? this.sessions.getOwned(dto.sessionId, userId)
-      : this.sessions.create(userId, {
-          title: deriveTitle(dto.content),
-          modelId: dto.modelId ?? this.models.getDefault().id,
-          ...(dto.systemPrompt ? { systemPrompt: dto.systemPrompt } : {}),
-          ...(dto.metadata ? { metadata: dto.metadata } : {}),
-        });
+    let session: AgentSession;
+    if (dto.sessionId) {
+      session = this.sessions.getOwned(dto.sessionId, userId);
+    } else {
+      const defaultModel = await this.models.getDefault();
+      session = await this.sessions.create(userId, {
+        title: deriveTitle(dto.content),
+        modelId: dto.modelId ?? defaultModel.id,
+        ...(dto.systemPrompt ? { systemPrompt: dto.systemPrompt } : {}),
+        ...(dto.metadata ? { metadata: dto.metadata } : {}),
+      });
+    }
 
     yield { type: "session", session };
 

@@ -11,17 +11,17 @@ export class ModelsController {
   ) {}
 
   @Get()
-  list() {
-    return { items: this.models.list() };
+  async list() {
+    return { items: await this.models.list() };
   }
 
   @Get("default")
-  getDefault() {
+  async getDefault() {
     return this.models.getDefault();
   }
 
   @Post()
-  upsert(@Body() body: UpsertModelDto) {
+  async upsert(@Body() body: UpsertModelDto) {
     return this.models.upsert(body);
   }
 

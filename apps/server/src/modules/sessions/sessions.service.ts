@@ -24,12 +24,12 @@ export class SessionsService {
     return session;
   }
 
-  create(userId: string, dto: CreateSessionDto): AgentSession {
-    const model = dto.modelId ? this.models.findById(dto.modelId) : this.models.getDefault();
+  async create(userId: string, dto: CreateSessionDto): Promise<AgentSession> {
+    const model = dto.modelId ? await this.models.findById(dto.modelId) : await this.models.getDefault();
     if (!model || !model.enabled) {
       throw new NotFoundException("Model not found or disabled");
     }
-    return this.sessions.create({
+    const session = this.sessions.create({
       userId,
       modelId: model.id,
       ...(dto.title ? { title: dto.title } : {}),
@@ -37,6 +37,7 @@ export class SessionsService {
       ...(dto.workspacePath ? { workspacePath: dto.workspacePath } : {}),
       ...(dto.metadata ? { metadata: dto.metadata } : {}),
     });
+    return session;
   }
 
   touch(sessionId: string, userId: string): AgentSession {
@@ -44,10 +45,10 @@ export class SessionsService {
     return this.sessions.touch(sessionId);
   }
 
-  update(sessionId: string, userId: string, dto: UpdateSessionDto): AgentSession {
+  async update(sessionId: string, userId: string, dto: UpdateSessionDto): Promise<AgentSession> {
     this.getOwned(sessionId, userId);
     if (dto.modelId) {
-      const model = this.models.findById(dto.modelId);
+      const model = await this.models.findById(dto.modelId);
       if (!model || !model.enabled) {
         throw new NotFoundException("Model not found or disabled");
       }
