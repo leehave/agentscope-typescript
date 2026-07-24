@@ -1,8 +1,6 @@
-import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
-import type { AgentModelConfig, PiProviderId } from "@island-agent/shared";
+import { Inject, Injectable, Logger, OnModuleInit } from "@nestjs/common";
+import type { AgentModelConfig } from "@island-agent/shared";
 import {
-  createModels,
-  InMemoryCredentialStore,
   type MutableModels,
   type Model,
   type Api,
@@ -14,9 +12,10 @@ import {
   type Message,
   type Tool as PiTool,
   type ApiKeyCredential,
-  envApiKeyAuth,
 } from "@earendil-works/pi-ai";
-import { builtinModels, getBuiltinModel, getBuiltinModels, getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
+import { builtinModels } from "@earendil-works/pi-ai/providers/all";
+import { PrismaService } from "../../common/database/prisma.service.js";
+import { DbCredentialStore } from "./db-credential-store.js";
 
 export type { AssistantMessageEvent, AssistantMessage, Model, Message, Context, PiTool };
 
@@ -24,11 +23,14 @@ export type { AssistantMessageEvent, AssistantMessage, Model, Message, Context, 
 export class PiProviderService implements OnModuleInit {
   private readonly logger = new Logger(PiProviderService.name);
   private models!: MutableModels;
-  private readonly credentialStore = new InMemoryCredentialStore();
+  private readonly credentialStore: DbCredentialStore;
+
+  constructor(@Inject(PrismaService) private readonly db: PrismaService) {
+    this.credentialStore = new DbCredentialStore(db);
+  }
 
   onModuleInit() {
     this.models = builtinModels({ credentials: this.credentialStore });
-    this.seedCredentials();
     this.logger.log("pi-ai Models collection initialized with built-in providers");
   }
 
@@ -36,7 +38,7 @@ export class PiProviderService implements OnModuleInit {
     return this.models;
   }
 
-  getCredentialStore(): InMemoryCredentialStore {
+  getCredentialStore(): DbCredentialStore {
     return this.credentialStore;
   }
 
@@ -98,32 +100,4 @@ export class PiProviderService implements OnModuleInit {
     return undefined;
   }
 
-  private seedCredentials() {
-    const envMap: Record<string, string[]> = {
-      openai: ["OPENAI_API_KEY"],
-      anthropic: ["ANTHROPIC_API_KEY"],
-      deepseek: ["DEEPSEEK_API_KEY"],
-      google: ["GOOGLE_API_KEY", "GEMINI_API_KEY"],
-      xai: ["XAI_API_KEY"],
-      groq: ["GROQ_API_KEY"],
-      moonshotai: ["MOONSHOT_API_KEY"],
-      "moonshotai-cn": ["MOONSHOT_API_KEY"],
-      mistral: ["MISTRAL_API_KEY"],
-      openrouter: ["OPENROUTER_API_KEY"],
-    };
-
-    for (const [providerId, envVars] of Object.entries(envMap)) {
-      for (const envVar of envVars) {
-        const value = process.env[envVar];
-        if (value) {
-          this.credentialStore.modify(providerId, async () => ({
-            type: "api_key" as const,
-            key: value,
-          }));
-          this.logger.log(`Seeded credential for ${providerId} from ${envVar}`);
-          break;
-        }
-      }
-    }
-  }
 }

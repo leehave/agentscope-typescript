@@ -4,6 +4,7 @@ import {
   Agent as PiAgent,
   type AgentEvent,
   type AgentTool,
+  type ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
 import type {
   Model,
@@ -14,6 +15,9 @@ import type {
   SimpleStreamOptions,
   AssistantMessageEventStream,
   AssistantMessage,
+  Message,
+  TextContent,
+  ToolCall,
 } from "@earendil-works/pi-ai";
 import { PiProviderService } from "../pi-provider/pi-provider.service.js";
 import { MessageRepository } from "../messages/message.repository.js";
@@ -41,11 +45,15 @@ export class PiAgentEngineService {
     userMessage: IslandAgentMessage;
     abortSignal?: AbortSignal;
   }): AsyncGenerator<AgentStreamEvent> {
-    const modelConfig = await this.resolveModel(params.session.modelId);
+    // Re-read session from DB to ensure latest metadata (e.g. enabledTools)
+    const freshSession = await this.sessions.findById(params.session.id);
+    const session = freshSession ?? params.session;
+
+    const modelConfig = await this.resolveModel(session.modelId);
     const piModel = this.piProvider.resolveModel(modelConfig);
 
     if (!piModel) {
-      yield* this.localStreamFallback(params, modelConfig);
+      yield* this.localStreamFallback(params, modelConfig, session);
       return;
     }
 
@@ -53,14 +61,19 @@ export class PiAgentEngineService {
 
     const toolContext: ServerToolContext = {
       userId: params.userId,
-      sessionId: params.session.id,
+      sessionId: session.id,
     };
 
-    const agentTools = this.toolRegistry.listServerTools().map(
+    const allTools = this.toolRegistry.listServerTools();
+    const enabledTools = (session.metadata as Record<string, unknown>)?.enabledTools;
+    const toolFilter = Array.isArray(enabledTools) ? new Set(enabledTools as string[]) : null;
+    const activeTools = toolFilter ? allTools.filter((t) => toolFilter.has(t.manifest.name)) : allTools;
+    this.logger.log(`Tool filter: session.metadata.enabledTools=${JSON.stringify(enabledTools)}, activeTools=[${activeTools.map((t) => t.manifest.name).join(",")}]`);
+    const agentTools = activeTools.map(
       (tool) => toAgentTool(tool, () => toolContext),
     );
 
-    const history = this.buildHistory(params.session);
+    const history = await this.buildHistory(session);
 
     const streamFn = (model: Model<Api>, context: Context, options?: SimpleStreamOptions) => {
       const merged: SimpleStreamOptions = {
@@ -74,9 +87,9 @@ export class PiAgentEngineService {
 
     const agent = new PiAgent({
       initialState: {
-        systemPrompt: params.session.systemPrompt,
+        systemPrompt: session.systemPrompt,
         model: piModel,
-        thinkingLevel: modelConfig.thinkingEnabled ? (modelConfig.reasoningEffort as any || "medium") : "off",
+        thinkingLevel: modelConfig.thinkingEnabled ? toThinkingLevel(modelConfig.reasoningEffort) : "off",
         tools: agentTools,
         messages: history,
       },
@@ -103,6 +116,7 @@ export class PiAgentEngineService {
     };
 
     let currentAssistantId: string | null = null;
+    const toolCallsAccum: Array<{ id: string; name: string; input: string; result?: string }> = [];
 
     agent.subscribe(async (event: AgentEvent, signal: AbortSignal) => {
       if (signal.aborted) return;
@@ -111,8 +125,9 @@ export class PiAgentEngineService {
         case "message_start": {
           const msg = event.message;
           if (msg.role === "assistant") {
-            const assistant = this.messages.create({
-              sessionId: params.session.id,
+            toolCallsAccum.length = 0;
+            const assistant = await this.messages.create({
+              sessionId: session.id,
               role: "assistant",
               content: "",
               metadata: { modelId: modelConfig.id, model: modelConfig.model },
@@ -126,7 +141,7 @@ export class PiAgentEngineService {
         case "message_update": {
           const piEvent = event.assistantMessageEvent;
           if (piEvent.type === "text_delta" && currentAssistantId) {
-            this.messages.appendContent(currentAssistantId, piEvent.delta);
+            await this.messages.appendContent(currentAssistantId, piEvent.delta);
             pushEvent({ type: "message.delta", messageId: currentAssistantId, delta: piEvent.delta });
           }
           break;
@@ -138,6 +153,14 @@ export class PiAgentEngineService {
 
         case "tool_execution_start": {
           const callId = event.toolCallId || createId("call");
+          const input = JSON.stringify(event.args);
+          toolCallsAccum.push({ id: callId, name: event.toolName, input });
+          if (currentAssistantId) {
+            const msg = await this.messages.require(currentAssistantId);
+            await this.messages.replaceContent(currentAssistantId, msg.content);
+            const updated = await this.messages.require(currentAssistantId);
+            (updated.metadata as Record<string, unknown>).toolCalls = [...toolCallsAccum];
+          }
           pushEvent({
             type: "tool.call",
             callId,
@@ -150,15 +173,21 @@ export class PiAgentEngineService {
         case "tool_execution_end": {
           const callId = event.toolCallId || createId("call");
           const result = event.result;
-          const serialized = stringifyToolResult(result);
-          this.messages.create({
-            sessionId: params.session.id,
+          const serialized = extractToolText(result);
+          await this.messages.create({
+            sessionId: session.id,
             role: "tool",
             content: serialized,
             toolName: event.toolName,
             toolCallId: callId,
             metadata: {},
           });
+          const tcEntry = toolCallsAccum.find((tc) => tc.id === callId);
+          if (tcEntry && currentAssistantId) {
+            tcEntry.result = serialized;
+            const msg = await this.messages.require(currentAssistantId);
+            (msg.metadata as Record<string, unknown>).toolCalls = [...toolCallsAccum];
+          }
           pushEvent({
             type: "tool.result",
             callId,
@@ -169,27 +198,15 @@ export class PiAgentEngineService {
         }
 
         case "turn_end": {
-          if (currentAssistantId) {
-            const fullMsg = this.messages.require(currentAssistantId);
-            const toolResults = event.toolResults;
-            if (toolResults.length > 0) {
-              const summary = toolResults
-                .map((tr) => formatToolSummary(tr.toolName, tr.content.map((c: any) => c.text).join("")))
-                .join("\n\n");
-              const delta = `${fullMsg.content ? "\n\n" : ""}${summary}`;
-              this.messages.appendContent(currentAssistantId, delta);
-              pushEvent({ type: "message.delta", messageId: currentAssistantId, delta });
-            }
-          }
           break;
         }
 
         case "agent_end": {
           if (currentAssistantId) {
-            const finalMsg = this.messages.require(currentAssistantId);
+            const finalMsg = await this.messages.require(currentAssistantId);
             pushEvent({ type: "message.completed", message: finalMsg });
           }
-          this.sessions.touch(params.session.id);
+          await this.sessions.touch(session.id);
           pushEvent({ type: "done", reason: "stop" });
           agentDone = true;
           if (resolveEvent) {
@@ -239,9 +256,10 @@ export class PiAgentEngineService {
   private async *localStreamFallback(
     params: { session: AgentSession; userMessage: IslandAgentMessage; abortSignal?: AbortSignal },
     modelConfig: AgentModelConfig,
+    session: AgentSession,
   ): AsyncGenerator<AgentStreamEvent> {
-    const assistant = this.messages.create({
-      sessionId: params.session.id,
+    const assistant = await this.messages.create({
+      sessionId: session.id,
       role: "assistant",
       content: "",
       metadata: { modelId: modelConfig.id, model: "local-fallback" },
@@ -272,12 +290,12 @@ export class PiAgentEngineService {
 
     for (const token of chunkText(answer, 18)) {
       params.abortSignal?.throwIfAborted();
-      this.messages.appendContent(assistant.id, token);
+      await this.messages.appendContent(assistant.id, token);
       yield { type: "message.delta", messageId: assistant.id, delta: token };
     }
 
-    this.sessions.touch(params.session.id);
-    const finalMessage = this.messages.require(assistant.id);
+    await this.sessions.touch(session.id);
+    const finalMessage = await this.messages.require(assistant.id);
     yield { type: "message.completed", message: finalMessage };
     yield { type: "done", reason: "stop" };
   }
@@ -290,33 +308,52 @@ export class PiAgentEngineService {
     return model;
   }
 
-  private buildHistory(session: AgentSession): any[] {
-    const history = this.messages.listBySession(session.id).slice(-30);
-    const piMessages: any[] = [];
+  private async buildHistory(session: AgentSession): Promise<Message[]> {
+    const history = (await this.messages.listBySession(session.id)).slice(-20);
+    const piMessages: Message[] = [];
+
+    // Resolve the session's model to infer provider/api for reconstructed assistant messages
+    const modelConfig = await this.resolveModel(session.modelId);
+    const piModel = this.piProvider.resolveModel(modelConfig);
+    const inferredApi: Api = piModel?.api ?? "openai-completions";
+    const inferredProvider: string = modelConfig.provider ?? "openai";
+    const inferredModelId: string = modelConfig.model ?? "";
 
     for (const msg of history) {
       if (msg.role === "user") {
+        if (!msg.content) continue;
         piMessages.push({
           role: "user",
           content: msg.content,
           timestamp: Date.parse(msg.createdAt),
         });
       } else if (msg.role === "assistant") {
+        if (!msg.content) continue;
+        const toolCalls = (msg.metadata as Record<string, unknown>)?.toolCalls as Array<{ id: string; name: string; input: string; result?: string }> | undefined;
+        const content: (TextContent | ToolCall)[] = [{ type: "text" as const, text: msg.content }];
+        if (Array.isArray(toolCalls)) {
+          for (const tc of toolCalls) {
+            let args: Record<string, unknown>;
+            try { args = JSON.parse(tc.input); } catch { args = {}; }
+            content.push({ type: "toolCall" as const, id: tc.id, name: tc.name, arguments: args });
+          }
+        }
         piMessages.push({
           role: "assistant",
-          content: [{ type: "text" as const, text: msg.content }],
-          api: "openai-completions" as Api,
-          provider: "openai" as const,
-          model: "",
+          content,
+          api: inferredApi,
+          provider: inferredProvider,
+          model: inferredModelId,
           usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
           stopReason: "stop",
           timestamp: Date.parse(msg.createdAt),
         });
       } else if (msg.role === "tool") {
+        const toolCallId = msg.toolCallId ?? createId("call");
         piMessages.push({
           role: "toolResult",
-          toolCallId: msg.toolCallId ?? "",
-          toolName: msg.toolName ?? "",
+          toolCallId,
+          toolName: msg.toolName ?? "unknown",
           content: [{ type: "text" as const, text: msg.content }],
           isError: false,
           timestamp: Date.parse(msg.createdAt),
@@ -328,39 +365,31 @@ export class PiAgentEngineService {
   }
 
   private async resolveApiKey(modelConfig: AgentModelConfig): Promise<string | undefined> {
-    if (modelConfig.apiKeyEnv) {
-      const raw = modelConfig.apiKeyEnv;
-      if (raw.startsWith("sk-") || raw.startsWith("sk_") || raw.length > 40) return raw;
-      const fromEnv = process.env[raw];
-      if (fromEnv) return fromEnv;
-    }
-
     const cred = await this.piProvider.getCredential(modelConfig.provider);
     return cred?.key;
   }
 }
 
-function stringifyToolResult(result: unknown): string {
+function extractToolText(result: unknown): string {
   if (typeof result === "string") return result;
+  if (isAgentToolResult(result)) {
+    const texts = result.content
+      .filter((c: any) => c.type === "text")
+      .map((c: any) => c.text);
+    if (texts.length > 0) return texts.join("\n");
+  }
   return JSON.stringify(result, null, 2);
 }
 
-function formatToolSummary(toolName: string, result: unknown): string {
-  if (toolName === "inspect_plugins" && isRecord(result)) {
-    const plugins = Array.isArray(result.plugins) ? result.plugins : [];
-    const names = plugins
-      .map((p: unknown) => isRecord(p) ? `${String(p.name ?? p.id)}:${String(p.status ?? "unknown")}` : "")
-      .filter(Boolean)
-      .join(", ");
-    return `工具 ${toolName} 返回：当前共有 ${plugins.length} 个插件。${names ? `状态为 ${names}。` : ""}`;
-  }
-  const serialized = stringifyToolResult(result);
-  const compact = serialized.length > 1200 ? `${serialized.slice(0, 1200)}...` : serialized;
-  return `工具 ${toolName} 返回：\n${compact}`;
+function isAgentToolResult(value: unknown): value is { content: Array<{ type: string; text?: string }> } {
+  return typeof value === "object" && value !== null && "content" in value && Array.isArray((value as Record<string, unknown>).content);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+const VALID_THINKING_LEVELS = new Set<string>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
+function toThinkingLevel(value: string | undefined): ThinkingLevel {
+  if (value && VALID_THINKING_LEVELS.has(value)) return value as ThinkingLevel;
+  return "medium";
 }
 
 function chunkText(value: string, size: number): string[] {
